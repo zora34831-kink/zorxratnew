@@ -1,4 +1,4 @@
-# .github/workflows/build.yml — tidak perlu diubah, tapi ini versi bersih final
+# .github/workflows/build.yml — guard buat admin/res kalau kosong
 name: Build ZORXRAT APKs
 
 on:
@@ -37,6 +37,12 @@ jobs:
           export PATH=$SDK/cmdline-tools/latest/bin:$SDK/platform-tools:$SDK/build-tools/$BUILD_TOOLS:$PATH
           (echo y; echo y; echo y; echo y; echo y; echo y; echo y; echo y; echo y; echo y) | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager --install "platform-tools" "platforms;$PLATFORM" "build-tools;$BUILD_TOOLS" 2>&1 | tail -20
+
+      - name: Ensure res dirs exist
+        run: |
+          mkdir -p target/res/xml admin/res/xml
+          [ -f target/res/xml/dummy.xml ] || printf '<?xml version="1.0" encoding="utf-8"?>\n<resources/>\n' > target/res/xml/dummy.xml
+          [ -f admin/res/xml/dummy.xml ] || printf '<?xml version="1.0" encoding="utf-8"?>\n<resources/>\n' > admin/res/xml/dummy.xml
 
       - name: Fix XML declarations
         run: |

@@ -1,4 +1,4 @@
-# .github/workflows/build.yml — patch: generate XML bersih via printf
+# .github/workflows/build.yml — fix heredoc YAML error
 name: Build ZORXRAT APKs
 
 on:
@@ -35,33 +35,25 @@ jobs:
             sudo mv $SDK/cmdline-tools/cmdline-tools $SDK/cmdline-tools/latest
           fi
           export PATH=$SDK/cmdline-tools/latest/bin:$SDK/platform-tools:$SDK/build-tools/$BUILD_TOOLS:$PATH
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platform-tools" "platforms;$PLATFORM" "build-tools;$BUILD_TOOLS"
+          (echo y; echo y; echo y; echo y; echo y; echo y; echo y; echo y; echo y; echo y) | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager --install "platform-tools" "platforms;$PLATFORM" "build-tools;$BUILD_TOOLS" 2>&1 | tail -20
 
-      - name: Fix XML declarations (strip leading whitespace)
+      - name: Fix XML declarations
         run: |
           set -e
           for f in target/res/xml/*.xml admin/res/xml/*.xml; do
-            if [ -f "$f" ]; then
-              # strip BOM + leading whitespace, ensure starts with <?xml
-              sed -i '1s/^\xEF\xBB\xBF//' "$f"
-              # remove any blank lines before <?xml
-              python3 - "$f" <<'PY'
+            [ -f "$f" ] || continue
+            python3 -c "
 import sys
 p = sys.argv[1]
 data = open(p, 'rb').read()
-# strip BOM
 if data.startswith(b'\xef\xbb\xbf'): data = data[3:]
-# strip leading whitespace until '<?xml'
 idx = data.find(b'<?xml')
 if idx > 0: data = data[idx:]
-elif idx == -1:
-    # add declaration
-    data = b'<?xml version="1.0" encoding="utf-8"?>\n' + data
+elif idx == -1: data = b'<?xml version=\"1.0\" encoding=\"utf-8\"?>\n' + data
 open(p, 'wb').write(data)
-PY
-              echo "[fixed] $f"
-            fi
+print('[fixed]', p)
+" "$f"
           done
 
       - name: Verify XML
@@ -86,23 +78,18 @@ PY
           BT=$SDK/build-tools/$BUILD_TOOLS
           PT=$SDK/platforms/$PLATFORM/android.jar
           export PATH=$BT:$PATH
-
           rm -rf target/build
           mkdir -p target/build/gen target/build/obj target/build/apk
-
           $BT/aapt2 compile --dir target/res -o target/build/res.zip
           $BT/aapt2 link -o target/build/base.apk -I $PT \
             --manifest target/AndroidManifest.xml \
             --java target/build/gen target/build/res.zip
-
           find target/src -name "*.java" > target/build/sources.txt
           find target/build/gen -name "*.java" >> target/build/sources.txt
           javac -source 8 -target 8 -bootclasspath $PT \
             -d target/build/obj @target/build/sources.txt
-
           find target/build/obj -name "*.class" > target/build/classes.txt
           $BT/d8 --output target/build/apk --lib $PT @target/build/classes.txt
-
           cd target/build/apk && zip -j ../base.apk classes.dex && cd ../../..
           $BT/zipalign -f 4 target/build/base.apk target/build/aligned.apk
           $BT/apksigner sign --ks debug.keystore --ks-pass pass:android \
@@ -116,23 +103,18 @@ PY
           BT=$SDK/build-tools/$BUILD_TOOLS
           PT=$SDK/platforms/$PLATFORM/android.jar
           export PATH=$BT:$PATH
-
           rm -rf admin/build
           mkdir -p admin/build/gen admin/build/obj admin/build/apk
-
           $BT/aapt2 compile --dir admin/res -o admin/build/res.zip
           $BT/aapt2 link -o admin/build/base.apk -I $PT \
             --manifest admin/AndroidManifest.xml \
             --java admin/build/gen admin/build/res.zip
-
           find admin/src -name "*.java" > admin/build/sources.txt
           find admin/build/gen -name "*.java" >> admin/build/sources.txt
           javac -source 8 -target 8 -bootclasspath $PT \
             -d admin/build/obj @admin/build/sources.txt
-
           find admin/build/obj -name "*.class" > admin/build/classes.txt
           $BT/d8 --output admin/build/apk --lib $PT @admin/build/classes.txt
-
           cd admin/build/apk && zip -j ../base.apk classes.dex && cd ../../..
           $BT/zipalign -f 4 admin/build/base.apk admin/build/aligned.apk
           $BT/apksigner sign --ks debug.keystore --ks-pass pass:android \
@@ -140,8 +122,10 @@ PY
             --out admin.apk admin/build/aligned.apk
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: zorxrat-apks
           path: |
             target.apk
             admin.apk
+          if-no-files-found: warn

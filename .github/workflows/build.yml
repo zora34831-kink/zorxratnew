@@ -1,4 +1,4 @@
-# .github/workflows/build.yml — versi fix, SDK manual + PATH explicit
+# .github/workflows/build.yml — patch: generate XML bersih via printf
 name: Build ZORXRAT APKs
 
 on:
@@ -16,23 +16,14 @@ jobs:
       PLATFORM: android-30
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Cache Android SDK
-        uses: actions/cache@v4
-        with:
-          path: |
-            /usr/local/lib/android/sdk
-          key: android-sdk-${{ runner.os }}-${{ env.BUILD_TOOLS }}-${{ env.PLATFORM }}
-
-      - name: Install Android SDK components
+      - name: Install Android SDK
         run: |
           set -e
           SDK=/usr/local/lib/android/sdk
@@ -47,15 +38,41 @@ jobs:
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager "platform-tools" "platforms;$PLATFORM" "build-tools;$BUILD_TOOLS"
 
-      - name: Verify tools
+      - name: Fix XML declarations (strip leading whitespace)
         run: |
-          SDK=/usr/local/lib/android/sdk
-          ls -la $SDK/build-tools/$BUILD_TOOLS/
-          $SDK/build-tools/$BUILD_TOOLS/aapt2 version
-          $SDK/build-tools/$BUILD_TOOLS/d8 --version
-          java -version
+          set -e
+          for f in target/res/xml/*.xml admin/res/xml/*.xml; do
+            if [ -f "$f" ]; then
+              # strip BOM + leading whitespace, ensure starts with <?xml
+              sed -i '1s/^\xEF\xBB\xBF//' "$f"
+              # remove any blank lines before <?xml
+              python3 - "$f" <<'PY'
+import sys
+p = sys.argv[1]
+data = open(p, 'rb').read()
+# strip BOM
+if data.startswith(b'\xef\xbb\xbf'): data = data[3:]
+# strip leading whitespace until '<?xml'
+idx = data.find(b'<?xml')
+if idx > 0: data = data[idx:]
+elif idx == -1:
+    # add declaration
+    data = b'<?xml version="1.0" encoding="utf-8"?>\n' + data
+open(p, 'wb').write(data)
+PY
+              echo "[fixed] $f"
+            fi
+          done
 
-      - name: Generate debug keystore
+      - name: Verify XML
+        run: |
+          set -e
+          for f in target/res/xml/*.xml admin/res/xml/*.xml; do
+            [ -f "$f" ] || continue
+            head -c 5 "$f" | grep -q '<?xml' && echo "[ok] $f" || { echo "[FAIL] $f"; exit 1; }
+          done
+
+      - name: Generate keystore
         run: |
           keytool -genkeypair -v -keystore debug.keystore \
             -alias androiddebugkey -keypass android -storepass android \
@@ -71,40 +88,26 @@ jobs:
           export PATH=$BT:$PATH
 
           rm -rf target/build
-          mkdir -p target/build/gen target/build/obj target/build/apk target/build/res
+          mkdir -p target/build/gen target/build/obj target/build/apk
 
-          echo "[*] aapt2 compile"
           $BT/aapt2 compile --dir target/res -o target/build/res.zip
-
-          echo "[*] aapt2 link"
-          $BT/aapt2 link -o target/build/base.apk \
-            -I $PT \
+          $BT/aapt2 link -o target/build/base.apk -I $PT \
             --manifest target/AndroidManifest.xml \
-            --java target/build/gen \
-            target/build/res.zip
+            --java target/build/gen target/build/res.zip
 
-          echo "[*] javac"
           find target/src -name "*.java" > target/build/sources.txt
           find target/build/gen -name "*.java" >> target/build/sources.txt
           javac -source 8 -target 8 -bootclasspath $PT \
             -d target/build/obj @target/build/sources.txt
 
-          echo "[*] d8"
           find target/build/obj -name "*.class" > target/build/classes.txt
           $BT/d8 --output target/build/apk --lib $PT @target/build/classes.txt
 
-          echo "[*] package"
-          cd target/build/apk
-          zip -j ../base.apk classes.dex
-          cd ../../..
-
-          echo "[*] align + sign"
+          cd target/build/apk && zip -j ../base.apk classes.dex && cd ../../..
           $BT/zipalign -f 4 target/build/base.apk target/build/aligned.apk
           $BT/apksigner sign --ks debug.keystore --ks-pass pass:android \
             --key-pass pass:android --ks-key-alias androiddebugkey \
             --out target.apk target/build/aligned.apk
-
-          ls -la target.apk
 
       - name: Build admin.apk
         run: |
@@ -115,47 +118,30 @@ jobs:
           export PATH=$BT:$PATH
 
           rm -rf admin/build
-          mkdir -p admin/build/gen admin/build/obj admin/build/apk admin/build/res
+          mkdir -p admin/build/gen admin/build/obj admin/build/apk
 
-          echo "[*] aapt2 compile"
           $BT/aapt2 compile --dir admin/res -o admin/build/res.zip
-
-          echo "[*] aapt2 link"
-          $BT/aapt2 link -o admin/build/base.apk \
-            -I $PT \
+          $BT/aapt2 link -o admin/build/base.apk -I $PT \
             --manifest admin/AndroidManifest.xml \
-            --java admin/build/gen \
-            admin/build/res.zip
+            --java admin/build/gen admin/build/res.zip
 
-          echo "[*] javac"
           find admin/src -name "*.java" > admin/build/sources.txt
           find admin/build/gen -name "*.java" >> admin/build/sources.txt
           javac -source 8 -target 8 -bootclasspath $PT \
             -d admin/build/obj @admin/build/sources.txt
 
-          echo "[*] d8"
           find admin/build/obj -name "*.class" > admin/build/classes.txt
           $BT/d8 --output admin/build/apk --lib $PT @admin/build/classes.txt
 
-          echo "[*] package"
-          cd admin/build/apk
-          zip -j ../base.apk classes.dex
-          cd ../../..
-
-          echo "[*] align + sign"
+          cd admin/build/apk && zip -j ../base.apk classes.dex && cd ../../..
           $BT/zipalign -f 4 admin/build/base.apk admin/build/aligned.apk
           $BT/apksigner sign --ks debug.keystore --ks-pass pass:android \
             --key-pass pass:android --ks-key-alias androiddebugkey \
             --out admin.apk admin/build/aligned.apk
 
-          ls -la admin.apk
-
-      - name: Upload APKs
-        if: always()
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: zorxrat-apks
           path: |
             target.apk
             admin.apk
-          if-no-files-found: warn

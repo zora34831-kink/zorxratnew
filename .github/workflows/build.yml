@@ -1,4 +1,4 @@
-# .github/workflows/build.yml — fix heredoc YAML error
+# .github/workflows/build.yml
 name: Build ZORXRAT APKs
 
 on:
@@ -43,17 +43,8 @@ jobs:
           set -e
           for f in target/res/xml/*.xml admin/res/xml/*.xml; do
             [ -f "$f" ] || continue
-            python3 -c "
-import sys
-p = sys.argv[1]
-data = open(p, 'rb').read()
-if data.startswith(b'\xef\xbb\xbf'): data = data[3:]
-idx = data.find(b'<?xml')
-if idx > 0: data = data[idx:]
-elif idx == -1: data = b'<?xml version=\"1.0\" encoding=\"utf-8\"?>\n' + data
-open(p, 'wb').write(data)
-print('[fixed]', p)
-" "$f"
+            python3 -c "import sys; p=sys.argv[1]; d=open(p,'rb').read(); d=d[3:] if d.startswith(b'\xef\xbb\xbf') else d; i=d.find(b'<?xml'); d=d[i:] if i>0 else (b'<?xml version=\"1.0\" encoding=\"utf-8\"?>\n'+d if i==-1 else d); open(p,'wb').write(d)" "$f"
+            echo "[fixed] $f"
           done
 
       - name: Verify XML

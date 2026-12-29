@@ -1,4 +1,4 @@
-# .github/workflows/build.yml — fix LambdaMetafactory compile error
+# .github/workflows/build.yml — tidak perlu diubah, tapi ini versi bersih final
 name: Build ZORXRAT APKs
 
 on:
@@ -81,7 +81,7 @@ jobs:
           find target/src -name "*.java" > target/build/sources.txt
           find target/build/gen -name "*.java" >> target/build/sources.txt
 
-          javac -source 8 -target 8 \
+          javac -source 8 -target 8 -Xlint:-options \
             -classpath $PT \
             -d target/build/obj @target/build/sources.txt
 
@@ -113,7 +113,7 @@ jobs:
           find admin/src -name "*.java" > admin/build/sources.txt
           find admin/build/gen -name "*.java" >> admin/build/sources.txt
 
-          javac -source 8 -target 8 \
+          javac -source 8 -target 8 -Xlint:-options \
             -classpath $PT \
             -d admin/build/obj @admin/build/sources.txt
 

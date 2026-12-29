@@ -1,4 +1,4 @@
-# .github/workflows/build.yml
+# .github/workflows/build.yml — fix include AndroidManifest.xml
 name: Build ZORXRAT APKs
 
 on:
@@ -38,10 +38,10 @@ jobs:
           (echo y; echo y; echo y; echo y; echo y; echo y; echo y; echo y; echo y; echo y) | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager --install "platform-tools" "platforms;$PLATFORM" "build-tools;$BUILD_TOOLS" 2>&1 | tail -20
 
-      - name: Fix XML declarations
+      - name: Fix XML declarations (all XML including manifests)
         run: |
           set -e
-          for f in target/res/xml/*.xml admin/res/xml/*.xml; do
+          for f in target/AndroidManifest.xml admin/AndroidManifest.xml target/res/xml/*.xml admin/res/xml/*.xml; do
             [ -f "$f" ] || continue
             python3 -c "import sys; p=sys.argv[1]; d=open(p,'rb').read(); d=d[3:] if d.startswith(b'\xef\xbb\xbf') else d; i=d.find(b'<?xml'); d=d[i:] if i>0 else (b'<?xml version=\"1.0\" encoding=\"utf-8\"?>\n'+d if i==-1 else d); open(p,'wb').write(d)" "$f"
             echo "[fixed] $f"
@@ -50,7 +50,7 @@ jobs:
       - name: Verify XML
         run: |
           set -e
-          for f in target/res/xml/*.xml admin/res/xml/*.xml; do
+          for f in target/AndroidManifest.xml admin/AndroidManifest.xml target/res/xml/*.xml admin/res/xml/*.xml; do
             [ -f "$f" ] || continue
             head -c 5 "$f" | grep -q '<?xml' && echo "[ok] $f" || { echo "[FAIL] $f"; exit 1; }
           done

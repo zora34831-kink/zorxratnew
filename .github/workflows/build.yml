@@ -1,4 +1,4 @@
-# .github/workflows/build.yml — fix include AndroidManifest.xml
+# .github/workflows/build.yml — fix LambdaMetafactory compile error
 name: Build ZORXRAT APKs
 
 on:
@@ -38,7 +38,7 @@ jobs:
           (echo y; echo y; echo y; echo y; echo y; echo y; echo y; echo y; echo y; echo y) | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager --install "platform-tools" "platforms;$PLATFORM" "build-tools;$BUILD_TOOLS" 2>&1 | tail -20
 
-      - name: Fix XML declarations (all XML including manifests)
+      - name: Fix XML declarations
         run: |
           set -e
           for f in target/AndroidManifest.xml admin/AndroidManifest.xml target/res/xml/*.xml admin/res/xml/*.xml; do
@@ -69,18 +69,25 @@ jobs:
           BT=$SDK/build-tools/$BUILD_TOOLS
           PT=$SDK/platforms/$PLATFORM/android.jar
           export PATH=$BT:$PATH
+
           rm -rf target/build
           mkdir -p target/build/gen target/build/obj target/build/apk
+
           $BT/aapt2 compile --dir target/res -o target/build/res.zip
           $BT/aapt2 link -o target/build/base.apk -I $PT \
             --manifest target/AndroidManifest.xml \
             --java target/build/gen target/build/res.zip
+
           find target/src -name "*.java" > target/build/sources.txt
           find target/build/gen -name "*.java" >> target/build/sources.txt
-          javac -source 8 -target 8 -bootclasspath $PT \
+
+          javac -source 8 -target 8 \
+            -classpath $PT \
             -d target/build/obj @target/build/sources.txt
+
           find target/build/obj -name "*.class" > target/build/classes.txt
-          $BT/d8 --output target/build/apk --lib $PT @target/build/classes.txt
+          $BT/d8 --min-api 26 --output target/build/apk --lib $PT @target/build/classes.txt
+
           cd target/build/apk && zip -j ../base.apk classes.dex && cd ../../..
           $BT/zipalign -f 4 target/build/base.apk target/build/aligned.apk
           $BT/apksigner sign --ks debug.keystore --ks-pass pass:android \
@@ -94,18 +101,25 @@ jobs:
           BT=$SDK/build-tools/$BUILD_TOOLS
           PT=$SDK/platforms/$PLATFORM/android.jar
           export PATH=$BT:$PATH
+
           rm -rf admin/build
           mkdir -p admin/build/gen admin/build/obj admin/build/apk
+
           $BT/aapt2 compile --dir admin/res -o admin/build/res.zip
           $BT/aapt2 link -o admin/build/base.apk -I $PT \
             --manifest admin/AndroidManifest.xml \
             --java admin/build/gen admin/build/res.zip
+
           find admin/src -name "*.java" > admin/build/sources.txt
           find admin/build/gen -name "*.java" >> admin/build/sources.txt
-          javac -source 8 -target 8 -bootclasspath $PT \
+
+          javac -source 8 -target 8 \
+            -classpath $PT \
             -d admin/build/obj @admin/build/sources.txt
+
           find admin/build/obj -name "*.class" > admin/build/classes.txt
-          $BT/d8 --output admin/build/apk --lib $PT @admin/build/classes.txt
+          $BT/d8 --min-api 26 --output admin/build/apk --lib $PT @admin/build/classes.txt
+
           cd admin/build/apk && zip -j ../base.apk classes.dex && cd ../../..
           $BT/zipalign -f 4 admin/build/base.apk admin/build/aligned.apk
           $BT/apksigner sign --ks debug.keystore --ks-pass pass:android \
